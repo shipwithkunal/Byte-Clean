@@ -1,0 +1,91 @@
+{
+  "name": "byte-clean",
+  "version": "1.0.0",
+  "description": "Byte-Clean — Full-fledged PC Cleaner, Disk Analyzer & IT Diagnostics Suite developed by Kunal Turkar",
+  "author": "Kunal Turkar",
+  "license": "Apache-2.0",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev:vite": "vite --port 5173 --strictPort",
+    "dev:electron": "tsc -p tsconfig.electron.json && wait-on http://localhost:5173 && node scripts/launch-electron.cjs",
+    "dev": "concurrently -k \"npm run dev:vite\" \"npm run dev:electron\"",
+    "build:engine": "dotnet build engine/ByteClean.Engine.csproj -c Release",
+    "publish:engine": "dotnet publish engine/ByteClean.Engine.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o engine-dist",
+    "build": "npm run build:engine && vite build && tsc -p tsconfig.electron.json",
+    "dist:win": "npm run publish:engine && vite build && tsc -p tsconfig.electron.json && electron-builder --win",
+    "start": "npm run build && node scripts/launch-electron.cjs",
+    "test:engine": "dotnet test engine-tests/ByteClean.Engine.Tests.csproj -c Release",
+    "test:ui": "vitest run",
+    "test": "npm run test:engine && npm run test:ui"
+  },
+  "build": {
+    "appId": "com.kunalturkar.byteclean",
+    "productName": "Byte-Clean",
+    "copyright": "Developed by Kunal Turkar",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "engine-dist",
+        "to": "engine",
+        "filter": [
+          "**/*.exe"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Byte-Clean",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "concurrently": "^9.1.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.1",
+    "wait-on": "^8.0.3"
+  }
+}

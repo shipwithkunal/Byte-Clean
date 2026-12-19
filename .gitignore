@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build & Release Artifacts
+dist/
+dist-electron/
+engine-dist/
+release/
+engine/bin/
+engine/obj/
+engine-tests/bin/
+engine-tests/obj/
+
+# Logs, caches & IDE files
+*.log
+*.tmp
+*.user
+*.suo
+.playwright-mcp/
+.vs/
+.vscode/
