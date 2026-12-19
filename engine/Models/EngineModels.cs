@@ -344,5 +344,69 @@ public sealed record CleanActionResultDto(
     int RemovedCount,
     int FailedCount,
     bool UsedRecycleBin,
-    List<string> Errors
+    List<string> Errors,
+    int SkippedInUseCount = 0
+);
+
+public sealed record BloatProcessDto(
+    int Pid,
+    string Name,
+    string DisplayName,
+    string Category,
+    long MemoryBytes,
+    string Description,
+    bool RecommendedToStop
+);
+
+public sealed record PcBoostStatusDto(
+    double CpuUsagePercent,
+    long TotalRamBytes,
+    long AvailableRamBytes,
+    long UsedRamBytes,
+    int RamLoadPercent,
+    string PowerPlanName,
+    string PowerPlanGuid,
+    bool IsAdmin,
+    List<BloatProcessDto> StoppableProcesses
+);
+
+public sealed record PcBoostResultDto(
+    long RamFreedBytes,
+    long TempClearedBytes,
+    int ProcessesStopped,
+    int ProcessesFailed,
+    int BeforeRamPercent,
+    int AfterRamPercent,
+    bool DnsFlushed,
+    string PowerPlanApplied,
+    List<string> Steps
+);
+
+public sealed record DiskSpeedResultDto(
+    string Drive,
+    double SeqWriteMBps,
+    double SeqReadMBps,
+    double Seconds,
+    int TestSizeMb
+);
+
+public sealed record DiagnosticCommandResultDto(
+    string ToolId,
+    string Title,
+    int ExitCode,
+    bool RequiresAdmin,
+    string Status,
+    double Seconds,
+    string Output
+);
+
+public sealed record TroubleshootHealthDto(
+    bool IsAdmin,
+    bool WindowsUpdateRunning,
+    bool BitsRunning,
+    bool CryptSvcRunning,
+    bool InternetReachable,
+    long LatencyMs,
+    List<string> BrokenPathEntries,
+    List<string> Recommendations
 );

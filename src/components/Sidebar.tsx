@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutGrid,
+  Rocket,
   Trash2,
   HardDrive,
   Zap,
@@ -19,6 +20,7 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
   reclaimableBytes?: number;
+  ramLoadPercent?: number;
   hostname?: string;
   osLabel?: string;
 }
@@ -27,25 +29,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelect,
   reclaimableBytes = 0,
+  ramLoadPercent,
   hostname = 'WORKSTATION',
   osLabel = 'Windows 11'
 }) => {
   const workspaceItems: Array<{ id: NavTab; label: string; icon: React.ReactNode; badge?: string }> = [
     { id: 'overview', label: 'Overview', icon: <LayoutGrid size={17} /> },
     {
+      id: 'boost',
+      label: 'PC Boost',
+      icon: <Rocket size={17} />,
+      badge: typeof ramLoadPercent === 'number' && ramLoadPercent > 0 ? `${ramLoadPercent}% RAM` : undefined
+    },
+    {
       id: 'smart',
       label: 'Smart cleanup',
       icon: <Trash2 size={17} />,
       badge: reclaimableBytes > 0 ? formatBytes(reclaimableBytes) : undefined
     },
-    { id: 'analyzer', label: 'Disk analyzer', icon: <HardDrive size={17} /> },
-    { id: 'startup', label: 'Startup manager', icon: <Zap size={17} /> }
+    { id: 'analyzer', label: 'Disk analyzer', icon: <HardDrive size={17} /> }
   ];
 
   const utilityItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: 'it-tools', label: 'Disk repair & IT', icon: <Wrench size={17} /> },
+    { id: 'startup', label: 'Startup manager', icon: <Zap size={17} /> },
     { id: 'privacy', label: 'Privacy cleanup', icon: <Shield size={17} /> },
     { id: 'uninstaller', label: 'App uninstaller', icon: <Package size={17} /> },
-    { id: 'it-tools', label: 'IT disk tools', icon: <Wrench size={17} /> },
     { id: 'activity', label: 'Activity log', icon: <History size={17} /> }
   ];
 
@@ -75,8 +84,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
         </nav>
 
-        <nav className="nav-section" aria-label="Utilities">
-          <div className="nav-label">UTILITIES</div>
+        <nav className="nav-section" aria-label="System and Utilities">
+          <div className="nav-label">REPAIR &amp; UTILITIES</div>
           {utilityItems.map((item) => (
             <button
               key={item.id}
@@ -96,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={() => onSelect('settings')}
         >
           <Settings size={17} />
-          <span>Settings</span>
+          <span>Settings &amp; themes</span>
         </button>
 
         <div className="workstation-card">

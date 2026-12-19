@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import {
@@ -6,11 +6,13 @@ import {
   AppSettings,
   CleanActionResult,
   NavTab,
-  OverviewData
+  OverviewData,
+  PcBoostResult
 } from './types/api';
-import { shortOsName } from './utils/format';
+import { formatBytes, formatCount, shortOsName } from './utils/format';
 import { applyAppearance } from './utils/theme';
 import { OverviewPage } from './pages/OverviewPage';
+import { PcBoostPage } from './pages/PcBoostPage';
 import { SmartCleanupPage } from './pages/SmartCleanupPage';
 import { DiskAnalyzerPage } from './pages/DiskAnalyzerPage';
 import { StartupManagerPage } from './pages/StartupManagerPage';
@@ -53,13 +55,24 @@ applyAppearance(INITIAL_SETTINGS);
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [subTabHint, setSubTabHint] = useState<string | null>(null);
+  const [scanPathHint, setScanPathHint] = useState<string | null>(null);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [smartScanning, setSmartScanning] = useState(false);
+  const [quickCleaning, setQuickCleaning] = useState(false);
+  const [boosting, setBoosting] = useState(false);
   const [selectedDriveIdx, setSelectedDriveIdx] = useState(0);
   const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4500);
+  }, []);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -95,8 +108,29 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener('change', onChange);
   }, [settings]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdQuery('');
+        setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+        setHelpOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const appendLog = useCallback(
-    async (action: string, detail: string, freedBytes = 0, itemsCount = 0, status: 'Success' | 'Partial' | 'Info' = 'Success') => {
+    async (
+      action: string,
+      detail: string,
+      freedBytes = 0,
+      itemsCount = 0,
+      status: 'Success' | 'Partial' | 'Info' = 'Success'
+    ) => {
       const next = await window.byteClean.appendActivityLog({
         action,
         detail,
@@ -121,8 +155,66 @@ export const App: React.FC = () => {
         data.smart.totalItems,
         'Info'
       );
+      showToast(`Smart scan complete: ${formatBytes(data.smart.totalReclaimableBytes)} reclaimable.`);
     } finally {
       setSmartScanning(false);
+    }
+  };
+
+  const handleQuickCleanSafe = async () => {
+    if (!overview) return;
+    const safeIds = overview.smart.categories
+      .flatMap((c) => c.items)
+      .filter((i) => i.selectedByDefault)
+      .map((i) => i.id);
+    if (safeIds.length === 0) return;
+
+    setQuickCleaning(true);
+    try {
+      const res = await window.byteClean.invokeEngine<CleanActionResult>('smart_clean', {
+        itemIds: safeIds,
+        useRecycleBin: false
+      });
+      await appendLog(
+        'Quick Temp & Cache Clean',
+        `Cleaned ${safeIds.length} safe locations`,
+        res.freedBytes,
+        res.removedCount,
+        res.failedCount > 0 ? 'Partial' : 'Success'
+      );
+      showToast(`Cleaned ${formatBytes(res.freedBytes)} (${formatCount(res.removedCount)} files removed)!`);
+      await loadOverview();
+    } finally {
+      setQuickCleaning(false);
+    }
+  };
+
+  const handleQuickBoost = async () => {
+    setBoosting(true);
+    try {
+      const boostStatus = overview?.boost ?? (await window.byteClean.invokeEngine('boost_status'));
+      const pids = (boostStatus?.stoppableProcesses ?? [])
+        .filter((p) => p.recommendedToStop)
+        .map((p) => p.pid);
+      const res = await window.byteClean.invokeEngine<PcBoostResult>('boost_run', {
+        pidsToStop: pids,
+        trimRam: true,
+        cleanTemp: true,
+        flushDns: true
+      });
+      await appendLog(
+        '1-Click PC Boost',
+        `RAM ${res.beforeRamPercent}% → ${res.afterRamPercent}% | Stopped ${res.processesStopped} bloat apps`,
+        res.ramFreedBytes + res.tempClearedBytes,
+        res.processesStopped,
+        'Success'
+      );
+      showToast(
+        `PC Boosted! Freed ${formatBytes(res.ramFreedBytes)} RAM + ${formatBytes(res.tempClearedBytes)} Temp (${res.beforeRamPercent}% → ${res.afterRamPercent}%).`
+      );
+      await loadOverview();
+    } finally {
+      setBoosting(false);
     }
   };
 
@@ -142,6 +234,11 @@ export const App: React.FC = () => {
     setActiveTab(tab);
   };
 
+  const handleQuickAnalyzePath = (targetPath: string) => {
+    setScanPathHint(targetPath);
+    setActiveTab('analyzer');
+  };
+
   const handleSaveSettings = async (next: AppSettings) => {
     applyAppearance(next);
     await window.byteClean.saveSettings(next);
@@ -159,6 +256,31 @@ export const App: React.FC = () => {
     await window.byteClean.saveSettings(next);
   };
 
+  const commandActions = useMemo(() => {
+    const base = [
+      { label: 'Go to System Overview', hint: 'Dashboard', run: () => handleNavigate('overview') },
+      { label: 'Run 1-Click PC Boost Now', hint: 'RAM & CPU turbo', run: () => void handleQuickBoost() },
+      { label: 'Open PC Boost Studio', hint: 'Stop bloat & trim RAM', run: () => handleNavigate('boost') },
+      { label: 'Open Smart Cleanup', hint: 'Temp, browser & Recycle Bin', run: () => handleNavigate('smart') },
+      { label: 'Open Disk Analyzer (Roomy Treemap)', hint: 'Treemap, Junk & Dupes', run: () => handleNavigate('analyzer') },
+      { label: 'Open Disk Repair & Troubleshooter', hint: 'CHKDSK, SFC, DISM, Speed Test', run: () => handleNavigate('it-tools') },
+      { label: 'Open Startup Manager', hint: 'Boot impact control', run: () => handleNavigate('startup') },
+      { label: 'Open Privacy Cleanup', hint: 'Browser & Windows traces', run: () => handleNavigate('privacy') },
+      { label: 'Open App Uninstaller', hint: 'Programs & AppData leftovers', run: () => handleNavigate('uninstaller') },
+      { label: 'Switch Theme / Dark Mode', hint: 'Settings & Themes', run: () => handleNavigate('settings') }
+    ];
+    for (const d of overview?.drives ?? []) {
+      base.push({
+        label: `Scan Drive ${d.label} (${d.name}) in Roomy Treemap`,
+        hint: formatBytes(d.usedBytes, 0),
+        run: () => handleQuickAnalyzePath(`${d.name}\\`)
+      });
+    }
+    const q = cmdQuery.trim().toLowerCase();
+    return q ? base.filter((a) => a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)) : base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmdQuery, overview]);
+
   const osLabel = overview ? shortOsName(overview.osCaption, overview.osBuild) : 'Windows 11';
 
   return (
@@ -167,6 +289,10 @@ export const App: React.FC = () => {
         theme={settings.theme}
         onCycleTheme={handleCycleTheme}
         onOpenAppearance={() => handleNavigate('settings')}
+        onOpenCommandPalette={() => {
+          setCmdQuery('');
+          setCmdOpen(true);
+        }}
       />
 
       <div className="app-body">
@@ -174,6 +300,7 @@ export const App: React.FC = () => {
           activeTab={activeTab}
           onSelect={(t) => handleNavigate(t)}
           reclaimableBytes={overview?.smart.totalReclaimableBytes ?? 0}
+          ramLoadPercent={overview?.boost?.ramLoadPercent}
           hostname={overview?.hostname || 'WORKSTATION'}
           osLabel={osLabel}
         />
@@ -184,12 +311,33 @@ export const App: React.FC = () => {
               overview={overview}
               loading={loadingOverview}
               scanning={smartScanning}
+              quickCleaning={quickCleaning}
+              boosting={boosting}
               selectedDriveIndex={selectedDriveIdx}
               onSelectDrive={setSelectedDriveIdx}
               settings={settings}
               onRunSmartScan={handleSmartScan}
+              onQuickCleanSafe={handleQuickCleanSafe}
+              onQuickBoost={handleQuickBoost}
+              onQuickAnalyzePath={handleQuickAnalyzePath}
               onNavigate={handleNavigate}
               onOpenHelp={() => setHelpOpen(true)}
+            />
+          )}
+
+          {activeTab === 'boost' && (
+            <PcBoostPage
+              initialStatus={overview?.boost}
+              onBoostComplete={async (res) => {
+                await appendLog(
+                  '1-Click PC Boost',
+                  `RAM ${res.beforeRamPercent}% → ${res.afterRamPercent}% | Stopped ${res.processesStopped} processes`,
+                  res.ramFreedBytes + res.tempClearedBytes,
+                  res.processesStopped,
+                  'Success'
+                );
+                await loadOverview();
+              }}
             />
           )}
 
@@ -206,8 +354,11 @@ export const App: React.FC = () => {
           {activeTab === 'analyzer' && (
             <DiskAnalyzerPage
               drives={overview?.drives ?? []}
+              places={overview?.places ?? []}
               settings={settings}
               initialSubTab={subTabHint}
+              initialScanPath={scanPathHint}
+              onConsumeScanPath={() => setScanPathHint(null)}
               onCleaned={handleCleaned}
             />
           )}
@@ -218,9 +369,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'privacy' && (
-            <PrivacyCleanupPage onCleaned={handleCleaned} />
-          )}
+          {activeTab === 'privacy' && <PrivacyCleanupPage onCleaned={handleCleaned} />}
 
           {activeTab === 'uninstaller' && (
             <AppUninstallerPage
@@ -231,6 +380,7 @@ export const App: React.FC = () => {
 
           {activeTab === 'it-tools' && (
             <ItDiskToolsPage
+              drives={overview?.drives ?? []}
               settings={settings}
               onCleaned={handleCleaned}
               onLogged={(action, detail) => appendLog(action, detail, 0, 1, 'Info')}
@@ -260,18 +410,57 @@ export const App: React.FC = () => {
         </main>
       </div>
 
+      {toast && (
+        <div className="toast-banner" role="status">
+          <span>{toast}</span>
+          <button className="link-btn" onClick={() => setToast(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {cmdOpen && (
+        <div className="modal-backdrop" onClick={() => setCmdOpen(false)}>
+          <div className="modal-card" style={{ padding: 16 }} onClick={(e) => e.stopPropagation()}>
+            <input
+              autoFocus
+              className="input-text"
+              style={{ width: '100%', marginBottom: 10 }}
+              placeholder="Jump to tool, drive scan, PC boost, or repair…"
+              value={cmdQuery}
+              onChange={(e) => setCmdQuery(e.target.value)}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 320, overflowY: 'auto' }}>
+              {commandActions.map((act) => (
+                <button
+                  key={act.label}
+                  className="nav-item"
+                  style={{ justifyContent: 'space-between' }}
+                  onClick={() => {
+                    setCmdOpen(false);
+                    act.run();
+                  }}
+                >
+                  <span>{act.label}</span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{act.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {helpOpen && (
         <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Byte-Clean — Quick Reference &amp; IT Notes</h3>
+            <h3 style={{ marginTop: 0 }}>Byte-Clean — Shortcuts &amp; IT Quick Guide</h3>
             <ul style={{ color: 'var(--text-secondary)', fontSize: 13.5, lineHeight: 1.65, paddingLeft: 20 }}>
-              <li><strong>Safe by default:</strong> Cleanups move files to the Windows Recycle Bin unless permanent wipe or Shredder is explicitly chosen.</li>
-              <li><strong>Roomy-grade Disk Analyzer:</strong> Parallel multi-core scanning, squarified treemap (click to inspect, double-click to drill down), protected dev junk detectors, and 3-pass SHA-256 duplicate finder.</li>
-              <li><strong>IT Disk Tools:</strong> Hardware S.M.A.R.T. status, WinSxS / VSS / Pagefile / RAM footprint, empty folder &amp; broken shortcut sweeper, NIST shredder, and elevated DISM/SFC launchers.</li>
-              <li><strong>CLI Companion:</strong> Run <code className="mono">ByteClean.Engine.exe --help</code> in PowerShell for headless IT scripting (`scan`, `junk --clean`, `dupes`, `smart-scan`, `disk-health`).</li>
+              <li><strong>Ctrl+K:</strong> Open Quick Jump command palette anywhere.</li>
+              <li><strong>Disk Analyzer Shortcuts:</strong> <code className="mono">Ctrl+O</code> pick folder, <code className="mono">Ctrl+R</code> rescan, <code className="mono">Backspace</code> go up folder, <code className="mono">Ctrl+1..5</code> switch views.</li>
+              <li><strong>Fast Temp Deletion:</strong> Smart Cleanup cleans unlocked temp/cache files in parallel and safely skips locked files in use.</li>
+              <li><strong>1-Click PC Boost:</strong> Trims working-set RAM, stops selected background bloat apps, clears `%TEMP%`, and flushes DNS.</li>
+              <li><strong>Disk Repair &amp; Speed Test:</strong> Run `CHKDSK /scan`, `SFC`, `DISM`, `defrag /O`, and 64 MB throughput benchmarks inside Disk Repair &amp; IT.</li>
             </ul>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
-              <span style={{ fontSize: 12.5, color: '#6D8CA0', fontWeight: 600 }}>Developed by Kunal Turkar</span>
+              <span style={{ fontSize: 12.5, color: 'var(--brand-steel)', fontWeight: 600 }}>Developed by Kunal Turkar</span>
               <button className="btn-primary" onClick={() => setHelpOpen(false)}>Close</button>
             </div>
           </div>

@@ -31,6 +31,7 @@ const api = {
     ipcRenderer.invoke('app:exportReport', reportData),
   launchItCommand: (commandId: string): Promise<{ launched: boolean; message: string }> =>
     ipcRenderer.invoke('app:launchItCommand', commandId),
+  relaunchAsAdmin: (): Promise<boolean> => ipcRenderer.invoke('app:relaunchAsAdmin'),
   copyText: (text: string): Promise<boolean> => ipcRenderer.invoke('app:copyText', text)
 };
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Minus, Square, Copy, X, Sun, Moon, Palette } from 'lucide-react';
+import { Minus, Square, Copy, X, Sun, Moon, Palette, Search } from 'lucide-react';
 import { ByteCleanLogo } from './Logo';
 import { ThemeMode } from '../types/api';
 
@@ -7,9 +7,15 @@ interface TitleBarProps {
   theme: ThemeMode;
   onCycleTheme: () => void;
   onOpenAppearance: () => void;
+  onOpenCommandPalette: () => void;
 }
 
-export const TitleBar: React.FC<TitleBarProps> = ({ theme, onCycleTheme, onOpenAppearance }) => {
+export const TitleBar: React.FC<TitleBarProps> = ({
+  theme,
+  onCycleTheme,
+  onOpenAppearance,
+  onOpenCommandPalette
+}) => {
   const [maximized, setMaximized] = useState(false);
 
   const handleMaximize = async () => {
@@ -26,6 +32,15 @@ export const TitleBar: React.FC<TitleBarProps> = ({ theme, onCycleTheme, onOpenA
         <span>Byte-Clean</span>
       </div>
       <div className="titlebar-controls">
+        <button
+          className="titlebar-btn"
+          style={{ width: 'auto', padding: '0 10px', gap: 6, display: 'inline-flex', fontSize: 11.5, fontWeight: 600 }}
+          title="Quick jump & actions (Ctrl+K)"
+          onClick={onOpenCommandPalette}
+        >
+          <Search size={12} />
+          <span>Quick jump · Ctrl+K</span>
+        </button>
         <button
           className="titlebar-btn"
           title={`Switch theme (current: ${theme})`}

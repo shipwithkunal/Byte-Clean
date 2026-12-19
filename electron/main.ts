@@ -287,10 +287,14 @@ app.whenReady().then(() => {
 
   ipcMain.handle('app:launchItCommand', (_e, commandId: string) => {
     const map: Record<string, string> = {
-      dism_analyze: 'DISM /Online /Cleanup-Image /AnalyzeComponentStore & pause',
-      dism_cleanup: 'DISM /Online /Cleanup-Image /StartComponentCleanup & pause',
-      sfc: 'sfc /scannow & pause',
-      chkdsk: 'chkdsk C: /scan & pause',
+      dism_analyze: 'DISM /Online /Cleanup-Image /AnalyzeComponentStore',
+      dism_cleanup: 'DISM /Online /Cleanup-Image /StartComponentCleanup',
+      dism_restore: 'DISM /Online /Cleanup-Image /RestoreHealth',
+      sfc: 'sfc /scannow',
+      chkdsk: 'chkdsk C: /scan',
+      defrag_optimize: 'defrag C: /O',
+      wu_reset: 'net stop wuauserv & net stop bits & net start bits & net start wuauserv',
+      winsock_reset: 'netsh winsock reset & ipconfig /flushdns',
       cleanmgr: 'cleanmgr.exe',
       resmon: 'resmon.exe',
       diskmgmt: 'diskmgmt.msc'
@@ -302,12 +306,25 @@ app.whenReady().then(() => {
         spawn('cmd.exe', ['/c', 'start', '', cmd], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
         return { launched: true, message: `Launched ${cmd}` };
       }
-      // Request elevated Windows command window for DISM / SFC / CHKDSK
       const psCmd = `Start-Process cmd.exe -ArgumentList '/k ${cmd.replace(/'/g, "''")}' -Verb RunAs`;
       spawn('powershell.exe', ['-NoProfile', '-Command', psCmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       return { launched: true, message: `Opened elevated terminal for ${commandId.toUpperCase()}` };
     } catch (err) {
       return { launched: false, message: String(err) };
+    }
+  });
+
+  ipcMain.handle('app:relaunchAsAdmin', () => {
+    try {
+      const exe = process.execPath;
+      const args = app.isPackaged ? [] : [path.join(__dirname, '..')];
+      const argStr = args.length > 0 ? `-ArgumentList '${args.map((a) => a.replace(/'/g, "''")).join("','")}'` : '';
+      const ps = `Start-Process -FilePath '${exe.replace(/'/g, "''")}' ${argStr} -Verb RunAs`;
+      spawn('powershell.exe', ['-NoProfile', '-Command', ps], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      app.quit();
+      return true;
+    } catch {
+      return false;
     }
   });
 });

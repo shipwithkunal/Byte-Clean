@@ -30,7 +30,7 @@ export const SmartCleanupPage: React.FC<SmartCleanupPageProps> = ({
   const [activeCat, setActiveCat] = useState<string>(focusCategoryId || 'all');
   const [cleaning, setCleaning] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [useRecycleBin, setUseRecycleBin] = useState(settings.useRecycleBin);
+  const [useRecycleBin, setUseRecycleBin] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
@@ -107,12 +107,13 @@ export const SmartCleanupPage: React.FC<SmartCleanupPageProps> = ({
         useRecycleBin
       });
       await onCleaned(res, `Smart Cleanup (${ids.length} locations)`);
+      const skippedText =
+        res.skippedInUseCount && res.skippedInUseCount > 0
+          ? ` (${formatCount(res.skippedInUseCount)} locked files in use skipped safely)`
+          : '';
       setBannerMsg(
-        `Cleaned ${formatBytes(res.freedBytes)} (${formatCount(res.removedCount)} items ${
-          res.usedRecycleBin ? 'moved to Recycle Bin' : 'permanently removed'
-        }).`
+        `Cleaned ${formatBytes(res.freedBytes)} across ${formatCount(res.removedCount)} files/items${skippedText}.`
       );
-      await onRescan();
     } finally {
       setCleaning(false);
     }
@@ -182,7 +183,7 @@ export const SmartCleanupPage: React.FC<SmartCleanupPageProps> = ({
               checked={useRecycleBin}
               onChange={(e) => setUseRecycleBin(e.target.checked)}
             />
-            <span>Move to Recycle Bin (Safe undo)</span>
+            <span>Recycle Dev Caches (Temp &amp; browser caches clean fast directly)</span>
           </label>
         </div>
 
@@ -252,18 +253,12 @@ export const SmartCleanupPage: React.FC<SmartCleanupPageProps> = ({
           <strong>{selectedIds.size}</strong> locations
         </div>
         <button
-          className={useRecycleBin ? 'btn-primary' : 'btn-danger'}
+          className="btn-primary"
           disabled={selectedIds.size === 0 || cleaning}
           onClick={() => setConfirmOpen(true)}
         >
           <Trash2 size={15} />
-          <span>
-            {cleaning
-              ? 'Cleaning…'
-              : useRecycleBin
-              ? 'Move selected to Recycle Bin'
-              : 'Permanently delete selected'}
-          </span>
+          <span>{cleaning ? 'Cleaning…' : 'Clean selected items'}</span>
         </button>
       </div>
 

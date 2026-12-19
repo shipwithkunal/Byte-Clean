@@ -11,6 +11,7 @@ export type FileCategory =
 
 export type NavTab =
   | 'overview'
+  | 'boost'
   | 'smart'
   | 'analyzer'
   | 'startup'
@@ -154,9 +155,80 @@ export interface DriveOverview {
   isSystemDrive: boolean;
 }
 
+export interface UserPlace {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface BloatProcess {
+  pid: number;
+  name: string;
+  displayName: string;
+  category: string;
+  memoryBytes: number;
+  description: string;
+  recommendedToStop: boolean;
+}
+
+export interface PcBoostStatus {
+  cpuUsagePercent: number;
+  totalRamBytes: number;
+  availableRamBytes: number;
+  usedRamBytes: number;
+  ramLoadPercent: number;
+  powerPlanName: string;
+  powerPlanGuid: string;
+  isAdmin: boolean;
+  stoppableProcesses: BloatProcess[];
+}
+
+export interface PcBoostResult {
+  ramFreedBytes: number;
+  tempClearedBytes: number;
+  processesStopped: number;
+  processesFailed: number;
+  beforeRamPercent: number;
+  afterRamPercent: number;
+  dnsFlushed: boolean;
+  powerPlanApplied: string;
+  steps: string[];
+}
+
+export interface DiskSpeedResult {
+  drive: string;
+  seqWriteMBps: number;
+  seqReadMBps: number;
+  seconds: number;
+  testSizeMb: number;
+}
+
+export interface DiagnosticCommandResult {
+  toolId: string;
+  title: string;
+  exitCode: number;
+  requiresAdmin: boolean;
+  status: string;
+  seconds: number;
+  output: string;
+}
+
+export interface TroubleshootHealth {
+  isAdmin: boolean;
+  windowsUpdateRunning: boolean;
+  bitsRunning: boolean;
+  cryptSvcRunning: boolean;
+  internetReachable: boolean;
+  latencyMs: number;
+  brokenPathEntries: string[];
+  recommendations: string[];
+}
+
 export interface OverviewData {
   smart: SmartScanResult;
   drives: DriveOverview[];
+  places?: UserPlace[];
+  boost?: PcBoostStatus;
   startupHighImpact: number;
   startupTotal: number;
   hostname: string;
@@ -267,6 +339,7 @@ export interface CleanActionResult {
   failedCount: number;
   usedRecycleBin: boolean;
   errors: string[];
+  skippedInUseCount?: number;
 }
 
 export interface ActivityLogEntry {
@@ -327,6 +400,7 @@ declare global {
       clearActivityLog: () => Promise<boolean>;
       exportAuditReport: (reportData: Record<string, unknown>) => Promise<{ saved: boolean; path?: string }>;
       launchItCommand: (commandId: string) => Promise<{ launched: boolean; message: string }>;
+      relaunchAsAdmin: () => Promise<boolean>;
       copyText: (text: string) => Promise<boolean>;
     };
   }

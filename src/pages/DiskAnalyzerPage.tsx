@@ -26,7 +26,8 @@ import {
   LargeOrStaleFile,
   ScanProgressPayload,
   ScanSummary,
-  TreemapTile
+  TreemapTile,
+  UserPlace
 } from '../types/api';
 import { formatBytes, formatCount } from '../utils/format';
 import { CATEGORY_COLORS, TreemapCanvas } from '../components/TreemapCanvas';
@@ -37,15 +38,21 @@ type AnalyzerTab = 'treemap' | 'list' | 'junk' | 'dupes' | 'large';
 
 interface DiskAnalyzerPageProps {
   drives: DriveOverview[];
+  places?: UserPlace[];
   settings: AppSettings;
   initialSubTab?: string | null;
+  initialScanPath?: string | null;
+  onConsumeScanPath?: () => void;
   onCleaned: (res: CleanActionResult, detail: string) => Promise<void>;
 }
 
 export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
   drives,
+  places = [],
   settings,
   initialSubTab,
+  initialScanPath,
+  onConsumeScanPath,
   onCleaned
 }) => {
   const [subTab, setSubTab] = useState<AnalyzerTab>('treemap');
@@ -81,6 +88,42 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
       setSubTab(initialSubTab);
     }
   }, [initialSubTab]);
+
+  useEffect(() => {
+    if (initialScanPath && !scanning) {
+      startScan(initialScanPath);
+      onConsumeScanPath?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialScanPath]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        window.byteClean.pickFolder().then((p) => {
+          if (p) void startScan(p);
+        });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r' && scanSummary) {
+        e.preventDefault();
+        startScan(scanSummary.rootPath);
+      } else if (e.key === 'Backspace' && folderView && folderView.breadcrumbs.length > 1 && (subTab === 'treemap' || subTab === 'list')) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+          const parent = folderView.breadcrumbs[folderView.breadcrumbs.length - 2];
+          if (parent) loadFolder(parent.id);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && ['1', '2', '3', '4', '5'].includes(e.key) && scanSummary) {
+        e.preventDefault();
+        const map: Record<string, AnalyzerTab> = { '1': 'treemap', '2': 'list', '3': 'junk', '4': 'dupes', '5': 'large' };
+        setSubTab(map[e.key]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanSummary, folderView, subTab]);
 
   useEffect(() => {
     return window.byteClean.onScanProgress((p) => setProgress(p));
@@ -278,14 +321,27 @@ export const DiskAnalyzerPage: React.FC<DiskAnalyzerPageProps> = ({
               <span>{d.label} ({d.name}) · {formatBytes(d.usedBytes, 0)}</span>
             </button>
           ))}
-          <button
-            className="btn-secondary"
-            disabled={scanning}
-            onClick={() => startScan('C:\\Users')}
-          >
-            <Home size={14} />
-            <span>Users Folder</span>
-          </button>
+          {places.slice(0, 3).map((pl) => (
+            <button
+              key={pl.id}
+              className="btn-secondary"
+              disabled={scanning}
+              onClick={() => startScan(pl.path)}
+            >
+              <Home size={14} />
+              <span>{pl.name}</span>
+            </button>
+          ))}
+          {places.length === 0 && (
+            <button
+              className="btn-secondary"
+              disabled={scanning}
+              onClick={() => startScan('C:\\Users')}
+            >
+              <Home size={14} />
+              <span>Users Folder</span>
+            </button>
+          )}
         </div>
         {scanSummary && (
           <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>

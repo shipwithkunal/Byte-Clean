@@ -185,6 +185,20 @@ public static class Program
                     ReadStringArray(p["paths"]),
                     p["passes"]?.GetValue<int>() ?? 2),
                 "empty_recycle_bin" => new { ok = RecycleBinHelper.EmptyRecycleBin() },
+                "boost_status" => PcBoostService.GetStatus(),
+                "boost_run" => PcBoostService.RunBoost(
+                    ReadIntArray(p["pidsToStop"]),
+                    p["trimRam"]?.GetValue<bool>() ?? true,
+                    p["cleanTemp"]?.GetValue<bool>() ?? true,
+                    p["flushDns"]?.GetValue<bool>() ?? true,
+                    p["powerPlan"]?.GetValue<string>()),
+                "disk_benchmark" => DiskRepairService.BenchmarkDrive(
+                    p["drive"]?.GetValue<string>() ?? "C:\\",
+                    p["sizeMb"]?.GetValue<int>() ?? 64),
+                "troubleshoot_health" => DiskRepairService.CheckTroubleshootHealth(),
+                "run_diagnostic" => DiskRepairService.RunDiagnostic(
+                    p["toolId"]?.GetValue<string>() ?? "",
+                    p["drive"]?.GetValue<string>() ?? "C:"),
                 "open_path" => HandleOpenPath(p["path"]?.GetValue<string>() ?? "", revealOnly: false),
                 "reveal_path" => HandleOpenPath(p["path"]?.GetValue<string>() ?? "", revealOnly: true),
                 "ping" => new { ok = true, isAdmin = DiskToolsService.IsAdministrator() },
@@ -205,20 +219,33 @@ public static class Program
         SmartScanResultDto? smart = null;
         List<DriveOverviewDto> drives = new();
         (string Hostname, string OsCaption, string OsBuild, bool IsAdmin) host = default;
+        PcBoostStatusDto? boost = null;
 
         Parallel.Invoke(
             () => startup = StartupManager.ListEntries(),
             () => drives = SmartCleaner.GetDrivesOverview(),
-            () => host = DiskToolsService.GetHostInfo()
+            () => host = DiskToolsService.GetHostInfo(),
+            () => boost = PcBoostService.GetStatus()
         );
 
         int highImpact = startup.Count(s => s.Enabled && s.Impact == "High");
         smart = SmartCleaner.Scan(highImpact);
 
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var places = new[]
+        {
+            new { id = "home", name = "User Home", path = userProfile },
+            new { id = "downloads", name = "Downloads", path = Path.Combine(userProfile, "Downloads") },
+            new { id = "desktop", name = "Desktop", path = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) },
+            new { id = "documents", name = "Documents", path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) }
+        }.Where(p => Directory.Exists(p.path)).ToList();
+
         return new
         {
             smart,
             drives,
+            places,
+            boost,
             startupHighImpact = highImpact,
             startupTotal = startup.Count,
             hostname = host.Hostname,
@@ -480,6 +507,8 @@ public static class Program
             Console.WriteLine("  byteclean dupes <path>             Find byte-exact duplicate files");
             Console.WriteLine("  byteclean smart-scan               Scan Windows temp, browser caches, & Recycle Bin");
             Console.WriteLine("  byteclean disk-health              Inspect physical drives & SMART health");
+            Console.WriteLine("  byteclean boost                    Trim RAM, clear volatile temp & flush DNS");
+            Console.WriteLine("  byteclean bench [drive]            Run 64 MB sequential read/write benchmark");
             Console.WriteLine("  byteclean --server                 Start NDJSON stdio server for Electron UI");
             return 0;
         }
@@ -539,6 +568,21 @@ public static class Program
                     Console.WriteLine($"\n{g.Copies.Count} copies of {FormatSize(g.Size)}:");
                     foreach (var c in g.Copies) Console.WriteLine($"  {c.Path}");
                 }
+                return 0;
+            }
+            case "boost":
+            {
+                var status = PcBoostService.GetStatus();
+                var pids = status.StoppableProcesses.Where(p => p.RecommendedToStop).Select(p => p.Pid);
+                var res = PcBoostService.RunBoost(pids, trimRam: true, cleanTemp: true, flushDns: true);
+                Console.WriteLine($"PC Boost complete: RAM {res.BeforeRamPercent}% -> {res.AfterRamPercent}% | Freed {FormatSize(res.RamFreedBytes)} RAM + {FormatSize(res.TempClearedBytes)} Temp | Stopped {res.ProcessesStopped} processes");
+                return 0;
+            }
+            case "bench":
+            {
+                var drive = target == "." ? "C:\\" : target;
+                var res = DiskRepairService.BenchmarkDrive(drive, 64);
+                Console.WriteLine($"Drive {res.Drive} ({res.TestSizeMb} MB): Write {res.SeqWriteMBps} MB/s | Read {res.SeqReadMBps} MB/s ({res.Seconds}s)");
                 return 0;
             }
             default:

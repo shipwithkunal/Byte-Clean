@@ -125,4 +125,35 @@ public sealed class EngineTests : IDisposable
         Assert.True(RecycleBinHelper.IsCriticalSystemPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         Assert.False(RecycleBinHelper.IsCriticalSystemPath(_tempRoot));
     }
+
+    [Fact]
+    public void TempClean_DeletesUnlockedFilesAndSkipsLockedOnesGracefully()
+    {
+        var tempDir = Directory.CreateDirectory(Path.Combine(_tempRoot, "temps"));
+        var subDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "nested"));
+        File.WriteAllBytes(Path.Combine(tempDir.FullName, "junk1.tmp"), new byte[8192]);
+        File.WriteAllBytes(Path.Combine(subDir.FullName, "junk2.log"), new byte[4096]);
+        var lockedPath = Path.Combine(tempDir.FullName, "inuse.lock");
+        File.WriteAllBytes(lockedPath, new byte[2048]);
+
+        using var lockStream = new FileStream(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var res = RecycleBinHelper.CleanDirectoryTree(tempDir.FullName, useRecycleBin: false);
+
+        Assert.Equal(2, res.RemovedCount);
+        Assert.Equal(8192 + 4096, res.FreedBytes);
+        Assert.Equal(1, res.SkippedInUseCount);
+        Assert.True(File.Exists(lockedPath));
+        Assert.False(Directory.Exists(subDir.FullName));
+    }
+
+    [Fact]
+    public void PcBoostAndTroubleshoot_ReturnValidSystemTelemetry()
+    {
+        var boost = PcBoostService.GetStatus();
+        Assert.True(boost.TotalRamBytes > 0);
+        Assert.InRange(boost.RamLoadPercent, 1, 100);
+
+        var health = DiskRepairService.CheckTroubleshootHealth();
+        Assert.NotEmpty(health.Recommendations);
+    }
 }

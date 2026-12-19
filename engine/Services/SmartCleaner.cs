@@ -206,12 +206,14 @@ public static class SmartCleaner
         long freed = 0;
         int removed = 0;
         int failed = 0;
+        int skippedInUse = 0;
         var errors = new List<string>();
-        var pathsToDelete = new List<string>();
+        var idList = itemIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-        foreach (var id in itemIds)
+        foreach (var id in idList)
         {
             if (!allItems.TryGetValue(id, out var item)) continue;
+
             if (item.Id == "recycle-bin-all")
             {
                 if (RecycleBinHelper.EmptyRecycleBin())
@@ -233,39 +235,40 @@ public static class SmartCleaner
                 var pattern = Path.GetFileName(item.Path);
                 if (dir is not null && Directory.Exists(dir))
                 {
-                    pathsToDelete.AddRange(Directory.EnumerateFiles(dir, pattern));
+                    var res = RecycleBinHelper.CleanDirectoryTree(dir, useRecycleBin: false, filePattern: pattern);
+                    freed += res.FreedBytes;
+                    removed += res.RemovedCount;
+                    failed += res.FailedCount;
+                    skippedInUse += res.SkippedInUseCount;
+                    errors.AddRange(res.Errors);
                 }
+                continue;
             }
-            else if (Directory.Exists(item.Path))
+
+            if (Directory.Exists(item.Path))
             {
-                // Clean contents inside temp/cache directory rather than deleting the root system temp dir itself
-                try
-                {
-                    foreach (var entry in Directory.EnumerateFileSystemEntries(item.Path))
-                        pathsToDelete.Add(entry);
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    errors.Add($"{item.Path}: {ex.Message}");
-                }
+                // For temporary/cache folders, clean files in parallel and gracefully skip locked files in use
+                bool recycleTemp = useRecycleBin && item.CategoryId == "devcache";
+                var res = RecycleBinHelper.CleanDirectoryTree(item.Path, useRecycleBin: recycleTemp);
+                freed += res.FreedBytes;
+                removed += res.RemovedCount;
+                failed += res.FailedCount;
+                skippedInUse += res.SkippedInUseCount;
+                errors.AddRange(res.Errors);
             }
             else if (File.Exists(item.Path))
             {
-                pathsToDelete.Add(item.Path);
+                var res = RecycleBinHelper.DeletePaths(new[] { item.Path }, useRecycleBin);
+                freed += res.FreedBytes;
+                removed += res.RemovedCount;
+                failed += res.FailedCount;
+                skippedInUse += res.SkippedInUseCount;
+                errors.AddRange(res.Errors);
             }
         }
 
-        if (pathsToDelete.Count > 0)
-        {
-            var res = RecycleBinHelper.DeletePaths(pathsToDelete, useRecycleBin);
-            freed += res.FreedBytes;
-            removed += res.RemovedCount;
-            failed += res.FailedCount;
-            errors.AddRange(res.Errors);
-        }
-
-        return new CleanActionResultDto(freed, removed, failed, useRecycleBin, errors);
+        lock (CacheLock) { _cachedScan = null; }
+        return new CleanActionResultDto(freed, removed, failed, useRecycleBin, errors, skippedInUse);
     }
 
     public static List<DriveOverviewDto> GetDrivesOverview()
