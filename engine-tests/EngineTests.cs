@@ -147,6 +147,24 @@ public sealed class EngineTests : IDisposable
     }
 
     [Fact]
+    public void TempClean_RespectsExcludedRuntimePrefix()
+    {
+        var tempDir = Directory.CreateDirectory(Path.Combine(_tempRoot, "temps2"));
+        var runtimeDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "active_portable"));
+        var runtimeDll = Path.Combine(runtimeDir.FullName, "engine.dll");
+        var junkFile = Path.Combine(tempDir.FullName, "stale.tmp");
+        File.WriteAllBytes(runtimeDll, new byte[4096]);
+        File.WriteAllBytes(junkFile, new byte[2048]);
+
+        var res = RecycleBinHelper.CleanDirectoryTree(tempDir.FullName, useRecycleBin: false, excludePrefixes: new[] { runtimeDir.FullName });
+
+        Assert.Equal(1, res.RemovedCount);
+        Assert.Equal(2048, res.FreedBytes);
+        Assert.True(File.Exists(runtimeDll));
+        Assert.False(File.Exists(junkFile));
+    }
+
+    [Fact]
     public void PcBoostAndTroubleshoot_ReturnValidSystemTelemetry()
     {
         var boost = PcBoostService.GetStatus();

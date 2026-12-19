@@ -227,14 +227,19 @@ public static partial class RecycleBinHelper
         return new CleanActionResultDto(freed, removed, failed, useRecycleBin, errors, skippedInUse);
     }
 
-    public static CleanActionResultDto CleanDirectoryTree(string dirPath, bool useRecycleBin, string? filePattern = null)
+    public static CleanActionResultDto CleanDirectoryTree(
+        string dirPath,
+        bool useRecycleBin,
+        string? filePattern = null,
+        IReadOnlyCollection<string>? excludePrefixes = null)
     {
         if (!Directory.Exists(dirPath))
-            return new CleanActionResultDto(0, 0, 0, useRecycleBin, new List<string>(), 0);
+            return new CleanActionResultDto(0, 0, 0, useRecycleBin, new List<string>(), 0, 0);
 
         long freed = 0;
         int removed = 0;
         int skippedInUse = 0;
+        int accessDenied = 0;
         var errors = new List<string>();
 
         var fileOpts = new EnumerationOptions
@@ -247,16 +252,22 @@ public static partial class RecycleBinHelper
         List<FileInfo> files;
         try
         {
-            files = new DirectoryInfo(dirPath).EnumerateFiles(filePattern ?? "*", fileOpts).ToList();
+            files = new DirectoryInfo(dirPath)
+                .EnumerateFiles(filePattern ?? "*", fileOpts)
+                .Where(f => !IsExcludedPrefix(f.FullName, excludePrefixes))
+                .ToList();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new CleanActionResultDto(0, 0, 1, useRecycleBin, new List<string> { $"Administrator permission required: {dirPath}" }, 0, 1);
         }
         catch (Exception ex)
         {
-            return new CleanActionResultDto(0, 0, 1, useRecycleBin, new List<string> { ex.Message }, 0);
+            return new CleanActionResultDto(0, 0, 1, useRecycleBin, new List<string> { ex.Message }, 0, 0);
         }
 
         if (useRecycleBin && files.Count > 0 && files.Count <= 250 && filePattern is null)
         {
-            // Try batching top-level files when small count; for huge temp folders, direct parallel file delete is orders of magnitude faster
             foreach (var chunk in files.Select(f => f.FullName).Chunk(80))
             {
                 var lengths = chunk.ToDictionary(p => p, p =>
@@ -302,6 +313,14 @@ public static partial class RecycleBinHelper
                     Interlocked.Add(ref freed, len);
                     Interlocked.Increment(ref removed);
                 }
+                catch (UnauthorizedAccessException)
+                {
+                    Interlocked.Increment(ref accessDenied);
+                }
+                catch (IOException)
+                {
+                    Interlocked.Increment(ref skippedInUse);
+                }
                 catch
                 {
                     Interlocked.Increment(ref skippedInUse);
@@ -319,7 +338,10 @@ public static partial class RecycleBinHelper
                     RecurseSubdirectories = true,
                     IgnoreInaccessible = true,
                     AttributesToSkip = FileAttributes.ReparsePoint
-                }).OrderByDescending(d => d.Length).ToList();
+                })
+                .Where(d => !IsExcludedPrefix(d, excludePrefixes))
+                .OrderByDescending(d => d.Length)
+                .ToList();
 
                 foreach (var d in dirs)
                 {
@@ -334,7 +356,19 @@ public static partial class RecycleBinHelper
             catch { }
         }
 
-        return new CleanActionResultDto(freed, removed, 0, useRecycleBin, errors, skippedInUse);
+        return new CleanActionResultDto(freed, removed, 0, useRecycleBin, errors, skippedInUse, accessDenied);
+    }
+
+    private static bool IsExcludedPrefix(string fullPath, IReadOnlyCollection<string>? excludePrefixes)
+    {
+        if (excludePrefixes is null || excludePrefixes.Count == 0) return false;
+        foreach (var prefix in excludePrefixes)
+        {
+            if (string.IsNullOrWhiteSpace(prefix)) continue;
+            if (fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private static bool SendBatchToRecycleBin(IReadOnlyList<string> paths)

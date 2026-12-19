@@ -2,7 +2,7 @@
 
 **Byte-Clean** is a full-fledged Windows PC Cleaner, Multi-Core Disk Space Analyzer, and IT Diagnostics Suite — developed by **Kunal Turkar**.
 
-Download ready-to-use Windows executables from [**Releases**](https://github.com/shipwithkunal/Byte-Clean/releases/latest) (`Byte-Clean-Setup-1.1.0.exe` installer or `Byte-Clean-Portable-1.1.0.exe` standalone portable `.exe` with no `.NET` or Node.js prerequisites).
+Download ready-to-use Windows executables from [**Releases**](https://github.com/shipwithkunal/Byte-Clean/releases/latest) (`Byte-Clean-Setup-1.2.0.exe` installer or `Byte-Clean-Portable-1.2.0.exe` standalone portable `.exe` with no `.NET` or Node.js prerequisites).
 
 ---
 

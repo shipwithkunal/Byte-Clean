@@ -115,6 +115,7 @@ export interface SmartCategoryItem {
   safety: 'Safe' | 'Moderate';
   description: string;
   selectedByDefault: boolean;
+  requiresAdmin?: boolean;
 }
 
 export interface SmartCategorySummary {
@@ -340,6 +341,8 @@ export interface CleanActionResult {
   usedRecycleBin: boolean;
   errors: string[];
   skippedInUseCount?: number;
+  accessDeniedCount?: number;
+  needsAdminIds?: string[];
 }
 
 export interface ActivityLogEntry {
@@ -401,6 +404,7 @@ declare global {
       exportAuditReport: (reportData: Record<string, unknown>) => Promise<{ saved: boolean; path?: string }>;
       launchItCommand: (commandId: string) => Promise<{ launched: boolean; message: string }>;
       relaunchAsAdmin: () => Promise<boolean>;
+      cleanAsAdmin: (itemIds: string[], useRecycleBin: boolean) => Promise<CleanActionResult>;
       copyText: (text: string) => Promise<boolean>;
     };
   }

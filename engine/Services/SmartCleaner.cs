@@ -18,8 +18,31 @@ public static class SmartCleaner
         string Safety,
         string Description,
         bool SelectedByDefault,
-        string? FilePattern = null
+        string? FilePattern = null,
+        bool NeedsAdmin = false
     );
+
+    private static IReadOnlyCollection<string> GetSelfProtectedTempPrefixes()
+    {
+        var list = new List<string>();
+        var userTemp = Path.GetTempPath().TrimEnd('\\');
+        try
+        {
+            var baseDir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
+            if (baseDir.StartsWith(userTemp, StringComparison.OrdinalIgnoreCase))
+            {
+                // Climb to the top-level subfolder inside %TEMP% (e.g. %TEMP%\3NY5O75BZe...)
+                var rel = baseDir.Substring(userTemp.Length).TrimStart('\\');
+                var topFolder = rel.Split('\\', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (!string.IsNullOrEmpty(topFolder))
+                    list.Add(Path.Combine(userTemp, topFolder));
+            }
+            var netExtract = Path.Combine(userTemp, ".net", "ByteClean.Engine");
+            list.Add(netExtract);
+        }
+        catch { }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
     public static SmartScanResultDto Scan(int startupHighImpactCount = 0)
     {
@@ -29,16 +52,19 @@ public static class SmartCleaner
         var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var userTemp = Path.GetTempPath().TrimEnd('\\');
 
+        bool isAdmin = DiskToolsService.IsAdministrator();
+        var protectedPrefixes = GetSelfProtectedTempPrefixes();
+
         var targets = new List<ScanTarget>
         {
             new("user-temp", "temp", "User Temp folder", userTemp, "Safe",
                 "Temporary files created by user applications and installers.", true),
             new("win-temp", "temp", "Windows Temp", Path.Combine(winDir, "Temp"), "Safe",
-                "System-wide temporary installer and service files.", true),
+                "System-wide temporary installer and service files.", true, null, true),
             new("crash-dumps", "temp", "User Crash Dumps", Path.Combine(localAppData, "CrashDumps"), "Safe",
                 "Application crash memory dump files (.dmp).", true),
             new("win-minidump", "temp", "Windows Minidumps", Path.Combine(winDir, "Minidump"), "Safe",
-                "Kernel BSOD minidump diagnostics.", true),
+                "Kernel BSOD minidump diagnostics.", true, null, true),
             new("d3d-cache", "temp", "DirectX Shader Cache", Path.Combine(localAppData, "D3DSCache"), "Safe",
                 "Compiled Direct3D graphics shaders (rebuilt automatically).", true),
             new("thumb-cache", "temp", "Windows Thumbnail Cache",
@@ -46,33 +72,39 @@ public static class SmartCleaner
                 "Cached Explorer image/video thumbnails.", true, "thumbcache_*.db"),
             new("wer-queue", "temp", "Windows Error Reports",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Windows", "WER", "ReportQueue"),
-                "Safe", "Queued Windows error report telemetry archives.", true),
+                "Safe", "Queued Windows error report telemetry archives.", true, null, true),
 
             new("chrome-cache", "browser", "Google Chrome Cache",
-                Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Cache"), "Safe",
+                Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Cache", "Cache_Data"), "Safe",
                 "Cached web images, scripts, and media files.", true),
             new("chrome-code-cache", "browser", "Chrome Code Cache",
                 Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Code Cache"), "Safe",
-                "Cached web images, scripts, and media files.", true),
+                "Cached web scripts and compiled bytecode.", true),
             new("edge-cache", "browser", "Microsoft Edge Cache",
-                Path.Combine(localAppData, "Microsoft", "Edge", "User Data", "Default", "Cache"), "Safe",
+                Path.Combine(localAppData, "Microsoft", "Edge", "User Data", "Default", "Cache", "Cache_Data"), "Safe",
                 "Cached web images, scripts, and media files.", true),
             new("edge-code-cache", "browser", "Edge Code Cache",
                 Path.Combine(localAppData, "Microsoft", "Edge", "User Data", "Default", "Code Cache"), "Safe",
-                "Cached web images, scripts, and media files.", true),
+                "Cached web scripts and compiled bytecode.", true),
             new("brave-cache", "browser", "Brave Browser Cache",
-                Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Cache"), "Safe",
+                Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Cache", "Cache_Data"), "Safe",
                 "Cached web images, scripts, and media files.", true),
+            new("brave-code-cache", "browser", "Brave Code Cache",
+                Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Code Cache"), "Safe",
+                "Cached web scripts and compiled bytecode.", true),
 
             new("wu-download", "system", "Windows Update Downloads",
                 Path.Combine(winDir, "SoftwareDistribution", "Download"), "Moderate",
-                "Downloaded Windows Update payloads already installed or pending.", false),
+                "Downloaded Windows Update payloads already installed or pending.", false, null, true),
             new("win-prefetch", "system", "Windows Prefetch",
                 Path.Combine(winDir, "Prefetch"), "Moderate",
-                "App launch pre-load hints; Windows rebuilds active entries.", false),
+                "App launch pre-load hints; Windows rebuilds active entries.", false, null, true),
             new("win-logs", "system", "Windows CBS & Update Logs",
                 Path.Combine(winDir, "Logs", "CBS"), "Moderate",
-                "Component-Based Servicing diagnostic logs.", false),
+                "Component-Based Servicing diagnostic logs.", false, null, true),
+            new("win-panther", "system", "Windows Setup & Upgrade Logs",
+                Path.Combine(winDir, "Panther"), "Moderate",
+                "Windows installation and feature-update log archives.", false, null, true),
 
             new("dev-npm-win", "devcache", "npm Cache (Local)",
                 Path.Combine(localAppData, "npm-cache"), "Safe", "Downloaded npm tarballs.", true),
@@ -132,12 +164,20 @@ public static class SmartCleaner
             }
 
             if (!Directory.Exists(t.Path)) return;
-            var (b, c) = MeasureDirectory(t.Path);
-            if (b > 0 || c > 0)
+            var (b, c, listingDenied) = MeasureDirectory(t.Path, protectedPrefixes);
+            bool reqAdmin = t.NeedsAdmin && !isAdmin;
+
+            // Skip tiny 4-byte browser lock stubs when nothing meaningful is cached
+            if (t.CategoryId == "browser" && b < 1024) return;
+
+            if (b > 0 || c > 0 || (listingDenied && t.NeedsAdmin))
             {
                 foundItems.Add(new SmartCategoryItemDto(
                     t.Id, t.CategoryId, t.Name, t.Path,
-                    b, c, t.Safety, t.Description, t.SelectedByDefault));
+                    b, c, t.Safety,
+                    listingDenied ? $"{t.Description} (Administrator elevation needed to inspect & clean)" : t.Description,
+                    t.SelectedByDefault && !reqAdmin,
+                    reqAdmin));
             }
         });
 
@@ -203,10 +243,15 @@ public static class SmartCleaner
         scan ??= Scan();
         var allItems = scan.Categories.SelectMany(c => c.Items).ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
 
+        bool isAdmin = DiskToolsService.IsAdministrator();
+        var protectedPrefixes = GetSelfProtectedTempPrefixes();
+
         long freed = 0;
         int removed = 0;
         int failed = 0;
         int skippedInUse = 0;
+        int accessDenied = 0;
+        var needsAdminIds = new List<string>();
         var errors = new List<string>();
         var idList = itemIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -235,11 +280,12 @@ public static class SmartCleaner
                 var pattern = Path.GetFileName(item.Path);
                 if (dir is not null && Directory.Exists(dir))
                 {
-                    var res = RecycleBinHelper.CleanDirectoryTree(dir, useRecycleBin: false, filePattern: pattern);
+                    var res = RecycleBinHelper.CleanDirectoryTree(dir, useRecycleBin: false, filePattern: pattern, excludePrefixes: protectedPrefixes);
                     freed += res.FreedBytes;
                     removed += res.RemovedCount;
                     failed += res.FailedCount;
                     skippedInUse += res.SkippedInUseCount;
+                    accessDenied += res.AccessDeniedCount;
                     errors.AddRange(res.Errors);
                 }
                 continue;
@@ -247,14 +293,19 @@ public static class SmartCleaner
 
             if (Directory.Exists(item.Path))
             {
-                // For temporary/cache folders, clean files in parallel and gracefully skip locked files in use
                 bool recycleTemp = useRecycleBin && item.CategoryId == "devcache";
-                var res = RecycleBinHelper.CleanDirectoryTree(item.Path, useRecycleBin: recycleTemp);
+                var res = RecycleBinHelper.CleanDirectoryTree(item.Path, useRecycleBin: recycleTemp, excludePrefixes: protectedPrefixes);
                 freed += res.FreedBytes;
                 removed += res.RemovedCount;
                 failed += res.FailedCount;
                 skippedInUse += res.SkippedInUseCount;
+                accessDenied += res.AccessDeniedCount;
                 errors.AddRange(res.Errors);
+
+                if ((res.AccessDeniedCount > 0 || item.RequiresAdmin) && !isAdmin)
+                {
+                    needsAdminIds.Add(item.Id);
+                }
             }
             else if (File.Exists(item.Path))
             {
@@ -263,12 +314,14 @@ public static class SmartCleaner
                 removed += res.RemovedCount;
                 failed += res.FailedCount;
                 skippedInUse += res.SkippedInUseCount;
+                accessDenied += res.AccessDeniedCount;
                 errors.AddRange(res.Errors);
             }
         }
 
         lock (CacheLock) { _cachedScan = null; }
-        return new CleanActionResultDto(freed, removed, failed, useRecycleBin, errors, skippedInUse);
+        return new CleanActionResultDto(freed, removed, failed, useRecycleBin, errors, skippedInUse, accessDenied,
+            needsAdminIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
     public static List<DriveOverviewDto> GetDrivesOverview()
@@ -383,12 +436,24 @@ public static class SmartCleaner
         );
     }
 
-    private static (long bytes, long count) MeasureDirectory(string path)
+    private static (long bytes, long count, bool listingDenied) MeasureDirectory(string path, IReadOnlyCollection<string>? excludePrefixes = null)
     {
         long bytes = 0;
         long count = 0;
+        bool listingDenied = false;
         try
         {
+            // Probe top-level access to detect folders blocked without Admin (e.g. C:\Windows\Prefetch, C:\Windows\Temp)
+            try
+            {
+                using var probe = Directory.EnumerateFileSystemEntries(path).GetEnumerator();
+                probe.MoveNext();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                listingDenied = true;
+            }
+
             var opts = new EnumerationOptions
             {
                 RecurseSubdirectories = true,
@@ -397,12 +462,18 @@ public static class SmartCleaner
             };
             foreach (var f in new DirectoryInfo(path).EnumerateFiles("*", opts))
             {
+                if (excludePrefixes is not null && excludePrefixes.Any(p => f.FullName.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                    continue;
                 bytes += f.Length;
                 count++;
             }
         }
+        catch (UnauthorizedAccessException)
+        {
+            listingDenied = true;
+        }
         catch { }
-        return (bytes, count);
+        return (bytes, count, listingDenied);
     }
 
     private static int ComputeHealthScore(long reclaimableBytes, int startupHighImpact)

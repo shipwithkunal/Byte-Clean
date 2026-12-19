@@ -203,7 +203,8 @@ public sealed record SmartCategoryItemDto(
     long FileCount,
     string Safety,
     string Description,
-    bool SelectedByDefault
+    bool SelectedByDefault,
+    bool RequiresAdmin = false
 );
 
 public sealed record SmartCategorySummaryDto(
@@ -345,7 +346,9 @@ public sealed record CleanActionResultDto(
     int FailedCount,
     bool UsedRecycleBin,
     List<string> Errors,
-    int SkippedInUseCount = 0
+    int SkippedInUseCount = 0,
+    int AccessDeniedCount = 0,
+    List<string>? NeedsAdminIds = null
 );
 
 public sealed record BloatProcessDto(

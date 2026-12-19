@@ -526,6 +526,21 @@ public static class Program
                     Console.WriteLine($"  {c.Name,-26} {FormatSize(c.Size),10}  ({c.FileCount} items)");
                 return 0;
             }
+            case "smart-clean":
+            {
+                var idsRaw = args.Length > 1 ? args[1] : "";
+                var ids = idsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                bool recycle = args.Contains("--recycle");
+                SmartCleaner.Scan();
+                var res = SmartCleaner.CleanSelected(ids, recycle);
+                int outIdx = Array.IndexOf(args, "--out");
+                if (outIdx >= 0 && outIdx + 1 < args.Length)
+                {
+                    File.WriteAllText(args[outIdx + 1], JsonSerializer.Serialize(res, JsonOpts));
+                }
+                Console.WriteLine($"Cleaned {FormatSize(res.FreedBytes)} ({res.RemovedCount} removed, {res.SkippedInUseCount} locked, {res.AccessDeniedCount} denied)");
+                return 0;
+            }
             case "disk-health":
             {
                 foreach (var d in DiskToolsService.GetPhysicalDisks())

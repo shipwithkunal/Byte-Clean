@@ -327,6 +327,54 @@ app.whenReady().then(() => {
       return false;
     }
   });
+
+  ipcMain.handle('app:cleanAsAdmin', async (_e, itemIds: string[], useRecycleBin: boolean) => {
+    const spec = getEngineExecutable();
+    if (!spec.cmd.toLowerCase().endsWith('.exe')) {
+      return {
+        freedBytes: 0,
+        removedCount: 0,
+        failedCount: 1,
+        usedRecycleBin: false,
+        errors: ['Elevated cleanup requires compiled ByteClean.Engine.exe.'],
+        skippedInUseCount: 0,
+        accessDeniedCount: 0,
+        needsAdminIds: []
+      };
+    }
+
+    const outFile = path.join(app.getPath('temp'), `byteclean-elevated-${Date.now()}.json`);
+    const idsArg = itemIds.join(',');
+    const recycleArg = useRecycleBin ? ' --recycle' : '';
+    const argString = `smart-clean "${idsArg}"${recycleArg} --out "${outFile}"`;
+    const ps = `Start-Process -FilePath '${spec.cmd.replace(/'/g, "''")}' -ArgumentList '${argString.replace(/'/g, "''")}' -Verb RunAs -Wait -WindowStyle Hidden`;
+
+    await new Promise<void>((resolve) => {
+      const child = spawn('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true });
+      child.on('exit', () => resolve());
+      child.on('error', () => resolve());
+    });
+
+    try {
+      if (fs.existsSync(outFile)) {
+        const parsed = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+        fs.unlinkSync(outFile);
+        return parsed;
+      }
+    } catch {
+      // fall through
+    }
+    return {
+      freedBytes: 0,
+      removedCount: 0,
+      failedCount: 1,
+      usedRecycleBin: false,
+      errors: ['Elevation cancelled or elevated cleanup produced no output.'],
+      skippedInUseCount: 0,
+      accessDeniedCount: 0,
+      needsAdminIds: itemIds
+    };
+  });
 });
 
 app.on('window-all-closed', () => {

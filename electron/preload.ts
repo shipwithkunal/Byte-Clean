@@ -32,6 +32,8 @@ const api = {
   launchItCommand: (commandId: string): Promise<{ launched: boolean; message: string }> =>
     ipcRenderer.invoke('app:launchItCommand', commandId),
   relaunchAsAdmin: (): Promise<boolean> => ipcRenderer.invoke('app:relaunchAsAdmin'),
+  cleanAsAdmin: (itemIds: string[], useRecycleBin: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('app:cleanAsAdmin', itemIds, useRecycleBin),
   copyText: (text: string): Promise<boolean> => ipcRenderer.invoke('app:copyText', text)
 };
 

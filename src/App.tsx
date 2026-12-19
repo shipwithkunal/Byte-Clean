@@ -182,7 +182,8 @@ export const App: React.FC = () => {
         res.removedCount,
         res.failedCount > 0 ? 'Partial' : 'Success'
       );
-      showToast(`Cleaned ${formatBytes(res.freedBytes)} (${formatCount(res.removedCount)} files removed)!`);
+      const skipped = res.skippedInUseCount ? ` (${formatCount(res.skippedInUseCount)} in use skipped)` : '';
+      showToast(`Cleaned ${formatBytes(res.freedBytes)} (${formatCount(res.removedCount)} files removed)${skipped}!`);
       await loadOverview();
     } finally {
       setQuickCleaning(false);
